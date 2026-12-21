@@ -33,6 +33,27 @@ assigned twice, and `(student_id, exam_date)` stops a student getting two seats 
 - Download the full seating plan for an exam date as CSV
 - Download printable hall door notices: one page per hall, sorted by USN, with each student's row and column
 
+## Real exam-cell situations (branch `feature/exam-cell-toolkit`)
+
+| Situation | What the app does |
+|---|---|
+| Halls have single, double or three-seat benches | Pick the bench type; set rows and benches per row; live preview |
+| Odd seat counts, broken benches, pillars | Tick seats on a grid to mark them unusable; capacity updates |
+| A bench breaks after seats are out | Block it; students on it are moved to free seats automatically |
+| Strict exams | "One per bench" mode, staggered row to row |
+| Different papers in one hall | Keep neighbours apart by branch, semester, or both |
+| Some halls unavailable / only some semesters writing | Choose halls (in fill order) and semesters per exam |
+| Spread students evenly | Sequential or balanced fill across halls |
+| Detained / debarred students | Mark ineligible; never seated |
+| Injury, scribe, medical needs | Front-row flag; seated nearest the board first |
+| Seat change requests | Swap two students' seats |
+| Exam day | Invigilators per hall, attendance (present / absent / malpractice), answer-booklet numbers |
+| Paperwork | Printable attendance sheets and hall door notices, absentee CSV |
+| "Where do I sit?" | Search gives hall, floor, row from the board, bench and seat, plus a highlighted plan |
+
+Extra tables (`hall_layout`, `student_flags`, `attendance`, `invigilation`) sit beside the
+three tables the problem statement asks for, which stay unchanged.
+
 ## Run it
 
 ### Windows (Command Prompt or PowerShell)
@@ -61,6 +82,9 @@ The app opens at http://localhost:8501. To try it quickly, add one or two halls,
 ```
 app.py               Streamlit user interface
 database.py          SQLite schema, validation, allocation logic
+seatplan.py          Seat plan drawing (benches, aisles, blocked seats)
+ui.py                Look and feel: monospace, dark, one accent colour
+.streamlit/          Theme config
 requirements.txt     Python dependencies
 sample_students.csv  20 sample students for testing
 ```

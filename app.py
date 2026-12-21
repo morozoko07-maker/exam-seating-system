@@ -7,209 +7,386 @@ import pandas as pd
 import streamlit as st
 
 import database as db
-from seatplan import seat_plan
+import ui
+from seatplan import BRANCH_COLORS, seat_plan
 
-st.set_page_config(page_title="Exam Seating Allocation", layout="wide")
+st.set_page_config(page_title="exam-seating", layout="wide")
 db.init_db()
+ui.apply()
+alt.theme.register("term", enable=True)(lambda: alt.theme.ThemeConfig(ui.altair_theme()))
 
-st.title("Exam Hall Seating Arrangement System")
-st.caption("Allocate students to halls and benches automatically, without double-booking a seat "
-           "and keeping students of the same branch apart.")
-
+BENCH_LABELS = {1: "single", 2: "double", 3: "three-seat"}
 halls, students = db.get_halls(), db.get_students()
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Exam halls", len(halls))
-m2.metric("Total seats", int(halls["capacity"].sum()) if len(halls) else 0)
-m3.metric("Students", len(students))
-m4.metric("Exam dates scheduled", len(db.get_exam_dates()))
+eligible = students[students["eligible"] == 1]
+HALL_ID = dict(zip(halls["hall_name"], halls["hall_id"]))
+FRONT = set(students.loc[students["front_row"] == 1, "student_id"])
 
-tab_halls, tab_students, tab_alloc, tab_search, tab_chart = st.tabs(
-    ["Halls", "Students", "Allocate seats", "Search student", "Seating plan and occupancy"])
+ui.header("exam-seating", "allocate halls and benches · no double booking · neighbours write different papers")
+ui.status_bar([
+    ("halls", len(halls), ""),
+    ("seats", int(halls["capacity"].sum()) if len(halls) else 0, ""),
+    ("students", len(students), ""),
+    ("detained", int((students["eligible"] == 0).sum()), "warn" if (students["eligible"] == 0).any() else ""),
+    ("front-row", len(FRONT), ""),
+    ("exam dates", len(db.get_exam_dates()), ""),
+], head="NORMAL")
 
-# ---------- Feature 1: add exam halls with capacity ----------
-with tab_halls:
-    left, right = st.columns([1, 2])
+if "flash" in st.session_state:
+    kind, msg = st.session_state.pop("flash")
+    getattr(st, kind)(msg)
+
+
+def flash(msg, kind="success"):
+    st.session_state.flash = (kind, msg)
+
+
+def grid_frame(n_rows, n_cols, blocked=()):
+    """A rows × seats grid of checkboxes; ticked = unusable seat."""
+    return pd.DataFrame([[(r, c) in blocked for c in range(1, n_cols + 1)] for r in range(1, n_rows + 1)],
+                        index=[f"r{r:02d}" for r in range(1, n_rows + 1)],
+                        columns=[f"c{c:02d}" for c in range(1, n_cols + 1)])
+
+
+def blocked_from(grid):
+    return [(r + 1, c + 1) for r in range(grid.shape[0]) for c in range(grid.shape[1]) if grid.iat[r, c]]
+
+
+def usable_seats(hall_rows, one_per_bench):
+    n = 0
+    for h in hall_rows.itertuples():
+        b = int(h.bench_size)
+        n += sum(1 for r in range(1, h.rows + 1) for c in range(1, h.columns + 1)
+                 if (r, c) not in h.blocked and not (one_per_bench and b > 1 and (c - 1) % b != (r - 1) % b))
+    return n
+
+
+def hall_by_name(name):
+    return halls.set_index("hall_name").loc[name].to_dict() | {"hall_name": name}
+
+
+tabs = st.tabs(["1:halls", "2:students", "3:allocate", "4:exam-day", "5:find-seat", "6:plans"])
+
+# ============================================================ Feature 1: halls
+with tabs[0]:
+    left, right = st.columns([5, 7], gap="large")
     with left:
-        st.subheader("Add exam hall")
-        with st.form("hall_form", clear_on_submit=True):
-            hall_name = st.text_input("Hall name", placeholder="e.g. BSN 308")
-            r = st.number_input("Rows (benches front to back)", 1, 50, 5)
-            c = st.number_input("Columns (seats per row)", 1, 50, 6)
-            st.caption("Capacity = rows × columns")
-            if st.form_submit_button("Add hall", width="stretch"):
+        st.subheader("new hall")
+        a, b = st.columns(2)
+        hall_name = a.text_input("Hall name", placeholder="BSN-308")
+        floor = b.text_input("Block / floor", placeholder="Main block, 3rd floor")
+        bench = st.radio("Bench type", [1, 2, 3], index=1, horizontal=True,
+                         format_func=lambda x: f"{BENCH_LABELS[x]} ({x} seat{'s' if x > 1 else ''})")
+        a, b = st.columns(2)
+        n_rows = int(a.number_input("Rows (front to back)", 1, 50, 6))
+        n_benches = int(b.number_input("Benches per row", 1, 25, 3))
+        n_cols = n_benches * bench
+        st.caption(f"{n_rows} rows × {n_cols} seats across = {n_rows * n_cols} seats before blocking")
+        st.markdown("**Unusable seats** · tick broken benches, pillars, or seats to leave empty")
+        grid = st.data_editor(grid_frame(n_rows, n_cols), key=f"new_grid_{n_rows}_{n_cols}", width="stretch")
+        blocked = blocked_from(grid)
+        cap = n_rows * n_cols - len(blocked)
+        q1, q2 = st.columns(2)
+        q1.metric("Capacity", cap, delta=f"-{len(blocked)} blocked" if blocked else None, delta_color="off")
+        q2.write("")
+        if q2.button("add hall", type="primary", width="stretch"):
+            try:
+                db.add_hall(hall_name, n_rows, n_cols, bench, blocked, floor)
+                flash(f"Added {hall_name.strip()}: {cap} seats.")
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+    with right:
+        st.subheader("preview")
+        seat_plan({"hall_name": hall_name.strip() or "new hall", "rows": n_rows, "columns": n_cols,
+                   "bench_size": bench, "blocked": set(blocked), "floor": floor,
+                   "layout": db.BENCH_TYPES[bench]}, db.get_seating("1900-01-01"))
+    st.subheader("halls")
+    if halls.empty:
+        st.info("No halls yet.")
+    else:
+        st.dataframe(halls[["hall_id", "hall_name", "floor", "layout", "rows", "columns", "capacity"]],
+                     hide_index=True, width="stretch", column_config={
+                         "hall_id": "id", "hall_name": "hall", "floor": "block/floor", "layout": "benches",
+                         "columns": "seats across"})
+        with st.expander("edit layout · a bench broke, a seat needs to stay empty"):
+            pick = st.selectbox("Hall", halls["hall_name"], key="edit_hall")
+            h = hall_by_name(pick)
+            g = st.data_editor(grid_frame(h["rows"], h["columns"], h["blocked"]), key=f"edit_grid_{pick}",
+                               width="stretch")
+            st.caption("Students already sitting on a seat you block are moved to free seats automatically.")
+            c1, c2 = st.columns(2)
+            if c1.button("save layout", width="stretch"):
                 try:
-                    db.add_hall(hall_name, r, c)
-                    st.success(f"Hall '{hall_name.strip()}' added with capacity {r * c}.")
+                    hit = db.set_blocked(h["hall_id"], blocked_from(g))
+                    msg = "Layout saved."
+                    if hit:
+                        dates = db.unseat(h["hall_id"], hit)
+                        moved = sum(db.allocate_seats(d)[0] for d in dates)
+                        msg += f" {moved} student(s) on blocked seats were moved ({', '.join(dates)})."
+                    flash(msg)
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))
-    with right:
-        st.subheader("Halls")
-        if halls.empty:
-            st.info("No halls yet.")
-        else:
-            st.dataframe(halls, hide_index=True, width="stretch", column_config={
-                "hall_id": "ID", "hall_name": "Hall", "rows": "Rows", "columns": "Columns",
-                "capacity": "Capacity"})
-            with st.expander("Delete a hall"):
-                hid = st.selectbox("Hall", halls["hall_id"], key="del_hall",
-                                   format_func=lambda i: halls.set_index("hall_id").at[i, "hall_name"])
-                if st.button("Delete hall", type="primary"):
-                    db.delete_hall(hid)
-                    st.rerun()
+            if c2.button(f"delete {pick}", width="stretch"):
+                db.delete_hall(h["hall_id"])
+                flash(f"Deleted {pick}.")
+                st.rerun()
 
-# ---------- Feature 2: add student records ----------
-with tab_students:
-    left, right = st.columns([1, 2])
+# ========================================================= Feature 2: students
+with tabs[1]:
+    left, right = st.columns([1, 2], gap="large")
     with left:
-        st.subheader("Add student")
+        st.subheader("add student")
         with st.form("student_form", clear_on_submit=True):
             usn = st.text_input("USN", placeholder="1BY25CS064")
             name = st.text_input("Name")
-            branch = st.selectbox("Branch", db.BRANCHES)
-            sem = st.number_input("Semester", 1, 8, 3)
-            if st.form_submit_button("Add student", width="stretch"):
+            a, b = st.columns(2)
+            branch = a.selectbox("Branch", db.BRANCHES)
+            sem = b.number_input("Semester", 1, 8, 3)
+            if st.form_submit_button("add student", width="stretch"):
                 try:
                     db.add_student(usn, name, branch, sem)
-                    st.success(f"Added {usn.strip().upper()}.")
+                    flash(f"Added {usn.strip().upper()}.")
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))
-        st.subheader("Bulk import (CSV)")
-        up = st.file_uploader("Columns: usn, name, branch, semester", type="csv")
-        if up is not None and st.button("Import CSV"):
+        st.subheader("bulk import")
+        up = st.file_uploader("CSV with usn, name, branch, semester", type="csv")
+        if up is not None and st.button("import csv"):
             added, errs = db.import_students(pd.read_csv(up))
-            st.success(f"Imported {added} students.")
-            for e in errs[:10]:
-                st.warning(e)
+            flash(f"Imported {added} students." + (f" {len(errs)} rows skipped." if errs else ""),
+                  "warning" if errs else "success")
+            st.session_state.import_errors = errs[:10]
+            st.rerun()
+        for e in st.session_state.pop("import_errors", []):
+            st.caption(e)
     with right:
-        st.subheader("Students")
+        st.subheader("students")
         if students.empty:
             st.info("No students yet.")
         else:
-            bf = st.multiselect("Filter by branch", sorted(students["branch"].unique()))
+            f1, f2 = st.columns([2, 1])
+            bf = f1.multiselect("Branch", sorted(students["branch"].unique()), placeholder="all branches")
+            only = f2.selectbox("Show", ["everyone", "detained", "front-row"])
             view = students[students["branch"].isin(bf)] if bf else students
-            st.dataframe(view, hide_index=True, width="stretch", column_config={
-                "student_id": "ID", "usn": "USN", "name": "Name", "branch": "Branch",
-                "semester": "Sem"})
+            view = view[view["eligible"] == 0] if only == "detained" else (
+                view[view["front_row"] == 1] if only == "front-row" else view)
+            view = view.assign(eligible=view["eligible"].astype(bool), front_row=view["front_row"].astype(bool))
+            st.caption("eligible: untick for detained / debarred students, who are never seated · "
+                       "front row: injury, scribe or medical need, seated nearest the board")
+            ed = st.data_editor(view, hide_index=True, width="stretch", key="flags",
+                                disabled=["student_id", "usn", "name", "branch", "semester"],
+                                column_config={"student_id": None, "semester": "sem", "front_row": "front row",
+                                               "note": st.column_config.TextColumn("note", width="medium")})
+            if st.button("save flags"):
+                n = 0
+                for (_, o), (_, e) in zip(view.iterrows(), ed.iterrows()):
+                    if (o.eligible, o.front_row, o.note) != (e.eligible, e.front_row, e.note):
+                        db.set_student_flags(e.student_id, e.eligible, e.front_row, e.note or "")
+                        n += 1
+                flash(f"Updated {n} student(s).")
+                st.rerun()
 
-# ---------- Features 3 & 4: automatic allocation, no double booking ----------
-with tab_alloc:
-    st.subheader("Allocate seats automatically")
-    exam_date = st.date_input("Exam date", value=date.today(), key="alloc_date")
-    seated_now = db.get_seating(exam_date)
-    cap = int(halls["capacity"].sum()) if len(halls) else 0
-    a1, a2, a3 = st.columns(3)
-    a1.metric("Already seated", len(seated_now))
-    a2.metric("Waiting for a seat", len(students) - len(seated_now))
-    a3.metric("Free seats", cap - len(seated_now))
-    if len(students) > cap:
-        st.warning(f"Only {cap} seats for {len(students)} students. Add more halls to seat everyone.")
-    b1, b2 = st.columns(2)
-    if b1.button("Allocate seats", type="primary", width="stretch",
-                 disabled=halls.empty or students.empty):
-        n, left_out = db.allocate_seats(exam_date)
-        msg = f"Allocated {n} seats for {exam_date:%d %b %Y}."
-        if left_out:
-            msg += f" {left_out} students could not be seated (not enough seats)."
-        st.success(msg) if not left_out else st.warning(msg)
-        st.rerun()
-    if b2.button("Clear allocation for this date", width="stretch", disabled=seated_now.empty):
-        db.clear_allocation(exam_date)
-        st.rerun()
-    st.caption("Each seat can be assigned only once per date, and each student gets only one seat "
-               "per date. The database enforces both with UNIQUE constraints.")
+# ============================================ Features 3 & 4: allocation, no double booking
+with tabs[2]:
+    if halls.empty or students.empty:
+        st.info("Add halls and students first.")
+    else:
+        left, right = st.columns([1, 2], gap="large")
+        with left:
+            st.subheader("exam")
+            exam_date = st.date_input("Exam date", value=date.today(), key="alloc_date")
+            use_halls = st.multiselect("Halls, in fill order", halls["hall_name"], default=list(halls["hall_name"]),
+                                       help="Leave out halls that are unavailable that day.")
+            sems = st.multiselect("Semesters writing", sorted(students["semester"].unique()),
+                                  placeholder="all semesters")
+            st.subheader("rules")
+            mode = st.radio("Seating", ["every seat", "one per bench (strict)"], horizontal=True,
+                            help="Strict: on double/three-seat benches only one student sits per bench, "
+                                 "staggered row to row.")
+            spread = st.radio("Neighbours must differ in", list(db.SPREAD_KEYS), horizontal=True,
+                              help="Stands in for 'writing a different paper'.")
+            fill = st.radio("Fill", ["sequential", "balanced"], horizontal=True,
+                            help="Sequential fills one hall before the next; balanced spreads students "
+                                 "evenly across halls.")
+        with right:
+            chosen = halls[halls["hall_name"].isin(use_halls)]
+            seated_now = db.get_seating(exam_date)
+            pool = eligible[eligible["semester"].isin(sems)] if sems else eligible
+            waiting = int((~pool["student_id"].isin(seated_now["student_id"])).sum())
+            free = (usable_seats(chosen, mode != "every seat")
+                    - int(seated_now["hall_id"].isin(chosen["hall_id"]).sum()))
+            ui.status_bar([("seated", len(seated_now), ""), ("waiting", waiting, ""),
+                           ("free seats", max(free, 0), "bad" if free < waiting else ""),
+                           ("detained", int((students["eligible"] == 0).sum()), "")], head=str(exam_date))
+            if free < waiting:
+                st.warning(f"{waiting - free} more seats needed. Add a hall, use every seat, or split the exam.")
+            b1, b2 = st.columns(2)
+            if b1.button("allocate", type="primary", width="stretch", disabled=not use_halls):
+                n, left_out, skipped = db.allocate_seats(
+                    exam_date, [HALL_ID[x] for x in use_halls], one_per_bench=mode != "every seat",
+                    spread_by=spread, strategy=fill, semesters=sems)
+                msg = f"Seated {n} students for {exam_date:%d %b %Y}."
+                msg += f" {left_out} could not be seated (not enough seats)." if left_out else ""
+                msg += f" {skipped} detained student(s) skipped." if skipped else ""
+                flash(msg, "warning" if left_out else "success")
+                st.rerun()
+            if b2.button("clear this date", width="stretch", disabled=seated_now.empty):
+                db.clear_allocation(exam_date)
+                flash(f"Cleared {exam_date}.", "info")
+                st.rerun()
+            st.caption("A seat can be given out once per date and a student gets one seat per date. "
+                       "Both are UNIQUE constraints in the database, so even a manual mistake is refused.")
+            if not seated_now.empty:
+                st.caption(f"neighbours sharing a {spread}: "
+                           f"{db.same_branch_neighbours(seated_now, halls, spread)}")
+                st.dataframe(seated_now[["hall_name", "seat", "usn", "name", "branch", "semester"]],
+                             hide_index=True, width="stretch", height=300,
+                             column_config={"hall_name": "hall", "semester": "sem"})
+            with st.expander("assign a seat manually"):
+                with st.form("manual_form"):
+                    sid = st.selectbox("Student", eligible["student_id"], key="manual_student",
+                                       format_func=lambda i: " · ".join(
+                                           students.set_index("student_id").loc[i, ["usn", "name"]]))
+                    hn = st.selectbox("Hall", halls["hall_name"], key="manual_hall")
+                    rr, cc = st.columns(2)
+                    row_no = rr.number_input("Row", 1, 50, 1)
+                    col_no = cc.number_input("Seat across", 1, 50, 1)
+                    if st.form_submit_button("assign"):
+                        try:
+                            db.assign_seat(sid, HALL_ID[hn], exam_date, row_no, col_no)
+                            flash("Seat assigned.")
+                            st.rerun()
+                        except ValueError as e:
+                            st.error(str(e))
+            with st.expander("swap two students"):
+                with st.form("swap_form"):
+                    s1, s2 = st.columns(2)
+                    ua = s1.text_input("USN 1")
+                    ub = s2.text_input("USN 2")
+                    if st.form_submit_button("swap"):
+                        try:
+                            db.swap_seats(exam_date, ua, ub)
+                            flash(f"Swapped {ua.strip().upper()} and {ub.strip().upper()}.")
+                            st.rerun()
+                        except ValueError as e:
+                            st.error(str(e))
 
-    with st.expander("Assign a seat manually"):
-        if halls.empty or students.empty:
-            st.info("Add halls and students first.")
-        else:
-            with st.form("manual_form"):
-                sid = st.selectbox("Student", students["student_id"], key="manual_student", format_func=lambda i:
-                                   " · ".join(students.set_index("student_id").loc[i, ["usn", "name"]]))
-                hid = st.selectbox("Hall", halls["hall_id"], key="manual_hall",
-                                   format_func=lambda i: halls.set_index("hall_id").at[i, "hall_name"])
-                rr, cc = st.columns(2)
-                row_no = rr.number_input("Row", 1, 50, 1)
-                col_no = cc.number_input("Column", 1, 50, 1)
-                if st.form_submit_button("Assign"):
-                    try:
-                        db.assign_seat(sid, hid, exam_date, row_no, col_no)
-                        st.success("Seat assigned.")
-                        st.rerun()
-                    except ValueError as e:
-                        st.error(str(e))
+# ===================================================== exam day: invigilators, attendance
+with tabs[3]:
+    dates = db.get_exam_dates()
+    if not dates:
+        st.info("Allocate seats first.")
+    else:
+        a, b, c = st.columns([1, 1, 2])
+        d = a.selectbox("Exam date", dates, key="day_date")
+        day = db.get_attendance(d)
+        hn = b.selectbox("Hall", sorted(day["hall_name"].unique()), key="day_hall")
+        h = hall_by_name(hn)
+        inv = db.get_invigilators(d)
+        current = ", ".join(inv.get(h["hall_id"], []))
+        names = c.text_input("Invigilators (comma separated)", current, key=f"inv_{d}_{hn}")
+        if names != current:
+            db.set_invigilators(h["hall_id"], d, names.split(","))
+            st.rerun()
+        here = day[day["hall_name"] == hn]
+        counts = here["status"].value_counts()
+        ui.status_bar([("present", counts.get("Present", 0), ""),
+                       ("absent", counts.get("Absent", 0), "warn" if counts.get("Absent", 0) else ""),
+                       ("malpractice", counts.get("Malpractice", 0), "bad" if counts.get("Malpractice", 0) else ""),
+                       ("booklets", int((here["booklet"] != "").sum()), "")], head=hn)
+        left, right = st.columns([2, 3], gap="large")
+        with left:
+            st.subheader("attendance")
+            ed = st.data_editor(here[["seating_id", "seat", "usn", "name", "status", "booklet"]], hide_index=True,
+                                width="stretch", key=f"att_{d}_{hn}", disabled=["seat", "usn", "name"],
+                                column_config={"seating_id": None, "status": st.column_config.SelectboxColumn(
+                                    "status", options=["Present", "Absent", "Malpractice"], required=True),
+                                    "booklet": "booklet no."})
+            if st.button("save attendance", type="primary"):
+                db.save_attendance(ed[["seating_id", "status", "booklet"]].itertuples(index=False))
+                flash("Attendance saved.")
+                st.rerun()
+        with right:
+            st.subheader("hall")
+            seat_plan(h, here, status=dict(zip(here["seating_id"], here["status"])), front_ids=FRONT,
+                      invigilators=inv.get(h["hall_id"], []))
+        e1, e2 = st.columns(2)
+        e1.download_button("attendance sheets (printable)", db.attendance_sheet_html(day, d, inv),
+                           f"attendance_{d}.html", "text/html", width="stretch")
+        absent = day[day["status"] != "Present"][["hall_name", "seat", "usn", "name", "branch", "status"]]
+        e2.download_button(f"absentee / malpractice list ({len(absent)})", absent.to_csv(index=False),
+                           f"absentees_{d}.csv", "text/csv", width="stretch")
 
-    if not seated_now.empty:
-        st.dataframe(seated_now[["hall_name", "seat", "usn", "name", "branch", "semester"]],
-                     hide_index=True, width="stretch", column_config={
-                         "hall_name": "Hall", "seat": "Seat", "usn": "USN", "name": "Name",
-                         "branch": "Branch", "semester": "Sem"})
-
-# ---------- Feature 5: search a student's hall and seat ----------
-with tab_search:
-    st.subheader("Find my seat")
-    term = st.text_input("Enter USN or name", placeholder="1BY25CS064 or Ayush")
+# ========================================================= Feature 5: find a seat
+with tabs[4]:
+    st.subheader("find my seat")
+    term = st.text_input("USN or name", placeholder="1BY25CS064 or Ayush")
     if term:
         res = db.search_student(term)
         if res.empty:
             st.warning("No seat found. Check the USN, or seats may not be allocated yet.")
         else:
             for r in res.itertuples():
-                st.success(f"**{r.name}** ({r.usn}, {r.branch}) — {r.exam_date}: "
-                           f"Hall **{r.hall_name}**, Row **{r.row_no}**, Column **{r.column_no}**")
-            first = res.iloc[-1]   # latest exam date
-            hall = halls.set_index("hall_id").loc[first["hall_id"]]
+                h = hall_by_name(r.hall_name)
+                b = int(h["bench_size"])
+                pos = f", seat {(r.column_no - 1) % b + 1} on the bench" if b > 1 else ""
+                where = f" ({h['floor']})" if h["floor"] else ""
+                st.success(f"**{r.usn}** {r.name} · {r.exam_date} → hall **{r.hall_name}**{where}, "
+                           f"row **{r.row_no}** from the board, bench **{(r.column_no - 1) // b + 1}** "
+                           f"from the left{pos}")
+            first = res.iloc[-1]
             day = db.get_seating(first["exam_date"])
-            seat_plan(first["hall_name"], int(hall["rows"]), int(hall["columns"]),
-                      day[day["hall_id"] == first["hall_id"]], highlight_usn=first["usn"])
+            seat_plan(hall_by_name(first["hall_name"]), day[day["hall_id"] == first["hall_id"]],
+                      highlight_usn=first["usn"])
 
-# ---------- Feature 6: hall-wise seating charts and occupancy ----------
-with tab_chart:
+# ================================================= Feature 6: occupancy and plans
+with tabs[5]:
     dates = db.get_exam_dates()
     if not dates:
-        st.info("No seats allocated yet. Use the Allocate Seats tab first.")
+        st.info("No seats allocated yet.")
     else:
         d = st.selectbox("Exam date", dates, key="chart_date")
         seating = db.get_seating(d)
         occ = db.occupancy(d)
-
-        st.subheader("Hall occupancy")
-        o1, o2 = st.columns([2, 1])
+        st.subheader("occupancy")
+        o1, o2 = st.columns([3, 2])
         bars = (alt.Chart(occ.melt(id_vars="hall_name", value_vars=["occupied", "vacant"],
                                    var_name="status", value_name="seats"))
-                .mark_bar()
-                .encode(y=alt.Y("hall_name:N", title=None),
-                        x=alt.X("seats:Q", stack="zero", title="Seats"),
-                        color=alt.Color("status:N", title=None,
-                                        scale=alt.Scale(domain=["occupied", "vacant"],
-                                                        range=["#2e6fb7", "#d6dde6"])),
-                        tooltip=["hall_name", "status", "seats"]))
+                .mark_bar(height=16)
+                .encode(y=alt.Y("hall_name:N", title=None), x=alt.X("seats:Q", stack="zero", title="seats"),
+                        color=alt.Color("status:N", title=None, scale=alt.Scale(
+                            domain=["occupied", "vacant"], range=[ui.ACCENT, ui.LINE])),
+                        tooltip=["hall_name", "status", "seats"])
+                .properties(height=40 + 34 * len(occ)))
         o1.altair_chart(bars, width="stretch")
         o2.dataframe(occ[["hall_name", "capacity", "occupied", "occupancy_pct"]], hide_index=True,
                      width="stretch", column_config={
-                         "hall_name": "Hall", "capacity": "Capacity", "occupied": "Occupied",
-                         "occupancy_pct": st.column_config.ProgressColumn(
-                             "Occupancy", format="%.0f%%", min_value=0, max_value=100)})
-        clashes = db.same_branch_neighbours(seating)
-        (st.success if clashes == 0 else st.info)(
-            f"Same-branch neighbours (side-by-side or front-to-back): {clashes}")
+                         "hall_name": "hall", "occupancy_pct": st.column_config.ProgressColumn(
+                             "used", format="%.0f%%", min_value=0, max_value=100)})
+        by_branch = seating.groupby(["hall_name", "branch"]).size().rename("students").reset_index()
+        st.subheader("branches per hall")
+        st.altair_chart(alt.Chart(by_branch).mark_bar(height=16).encode(
+            y=alt.Y("hall_name:N", title=None), x=alt.X("students:Q", stack="zero"),
+            color=alt.Color("branch:N", title=None, scale=alt.Scale(
+                domain=sorted(by_branch["branch"].unique()),
+                range=[BRANCH_COLORS.get(x, ui.MUTED) for x in sorted(by_branch["branch"].unique())])),
+            tooltip=["hall_name", "branch", "students"]).properties(height=40 + 34 * len(occ)), width="stretch")
+        st.caption(f"same-branch neighbours (bench-mates, front/back): {db.same_branch_neighbours(seating, halls)}")
 
-        st.subheader("Seating plan")
-        hall_pick = st.selectbox("Hall", occ["hall_name"], key="chart_hall")
-        h = occ.set_index("hall_name").loc[hall_pick]
-        n_rows, n_cols = int(h["rows"]), int(h["columns"])
-        seat_plan(hall_pick, n_rows, n_cols, seating[seating["hall_name"] == hall_pick])
+        st.subheader("seating plan")
+        pick = st.selectbox("Hall", occ["hall_name"], key="chart_hall")
+        h = hall_by_name(pick)
+        seat_plan(h, seating[seating["hall_name"] == pick], front_ids=FRONT,
+                  invigilators=db.get_invigilators(d).get(h["hall_id"], []))
 
-        # ---------- Enhancement: export the seating plan ----------
-        st.subheader("Export seating plan")
-        e1, e2 = st.columns(2)
-        export = seating[["exam_date", "hall_name", "row_no", "column_no", "usn", "name",
-                          "branch", "semester"]]
-        e1.download_button("Download seating plan (CSV)", export.to_csv(index=False),
-                           file_name=f"seating_plan_{d}.csv", mime="text/csv", width="stretch")
-        e2.download_button("Download hall door notices (printable)",
-                           db.hall_notice_html(seating, d),
-                           file_name=f"hall_notices_{d}.html", mime="text/html", width="stretch")
-        st.caption("Open the notices file in a browser and press Ctrl+P: one page per hall, "
-                   "sorted by USN, ready to pin on each hall door.")
+        st.subheader("export")
+        e1, e2, e3 = st.columns(3)
+        export = seating[["exam_date", "hall_name", "row_no", "column_no", "usn", "name", "branch", "semester"]]
+        e1.download_button("seating plan (csv)", export.to_csv(index=False), f"seating_plan_{d}.csv",
+                           "text/csv", width="stretch")
+        e2.download_button("hall door notices", db.hall_notice_html(seating, d), f"hall_notices_{d}.html",
+                           "text/html", width="stretch")
+        e3.download_button("attendance sheets", db.attendance_sheet_html(seating, d, db.get_invigilators(d)),
+                           f"attendance_{d}.html", "text/html", width="stretch")
+        st.caption("Open an .html file in a browser and press Ctrl+P: one page per hall.")
