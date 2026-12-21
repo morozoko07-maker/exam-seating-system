@@ -7,11 +7,12 @@ import pandas as pd
 import streamlit as st
 
 import database as db
+from seatplan import seat_plan
 
-st.set_page_config(page_title="Exam Seating Allocation", page_icon="🏫", layout="wide")
+st.set_page_config(page_title="Exam Seating Allocation", layout="wide")
 db.init_db()
 
-st.title("🏫 Exam Hall Seating Arrangement System")
+st.title("Exam Hall Seating Arrangement System")
 st.caption("Allocate students to halls and benches automatically, without double-booking a seat "
            "and keeping students of the same branch apart.")
 
@@ -23,7 +24,7 @@ m3.metric("Students", len(students))
 m4.metric("Exam dates scheduled", len(db.get_exam_dates()))
 
 tab_halls, tab_students, tab_alloc, tab_search, tab_chart = st.tabs(
-    ["🏛️ Halls", "🎓 Students", "🪑 Allocate Seats", "🔍 Search Student", "📊 Seating Chart & Occupancy"])
+    ["Halls", "Students", "Allocate seats", "Search student", "Seating plan and occupancy"])
 
 # ---------- Feature 1: add exam halls with capacity ----------
 with tab_halls:
@@ -157,6 +158,11 @@ with tab_search:
             for r in res.itertuples():
                 st.success(f"**{r.name}** ({r.usn}, {r.branch}) — {r.exam_date}: "
                            f"Hall **{r.hall_name}**, Row **{r.row_no}**, Column **{r.column_no}**")
+            first = res.iloc[-1]   # latest exam date
+            hall = halls.set_index("hall_id").loc[first["hall_id"]]
+            day = db.get_seating(first["exam_date"])
+            seat_plan(first["hall_name"], int(hall["rows"]), int(hall["columns"]),
+                      day[day["hall_id"] == first["hall_id"]], highlight_usn=first["usn"])
 
 # ---------- Feature 6: hall-wise seating charts and occupancy ----------
 with tab_chart:
@@ -189,23 +195,8 @@ with tab_chart:
         (st.success if clashes == 0 else st.info)(
             f"Same-branch neighbours (side-by-side or front-to-back): {clashes}")
 
-        st.subheader("Seating chart")
+        st.subheader("Seating plan")
         hall_pick = st.selectbox("Hall", occ["hall_name"], key="chart_hall")
         h = occ.set_index("hall_name").loc[hall_pick]
         n_rows, n_cols = int(h["rows"]), int(h["columns"])
-        grid = pd.DataFrame([(r, c) for r in range(1, n_rows + 1)
-                             for c in range(1, n_cols + 1)], columns=["row_no", "column_no"])
-        grid = grid.merge(seating[seating["hall_name"] == hall_pick], how="left",
-                          on=["row_no", "column_no"])
-        grid["branch"] = grid["branch"].fillna("Empty")
-        grid["label"] = grid["usn"].fillna("—")
-        base = alt.Chart(grid).encode(
-            x=alt.X("column_no:O", title="Column", axis=alt.Axis(labelAngle=0)),
-            y=alt.Y("row_no:O", title="Row (1 = front)"))
-        heat = base.mark_rect(stroke="white", strokeWidth=3, cornerRadius=4).encode(
-            color=alt.Color("branch:N", title="Branch"),
-            tooltip=["usn", "name", "branch", "row_no", "column_no"])
-        text = base.mark_text(fontSize=11, color="white", fontWeight="bold").encode(text="label:N")
-        st.altair_chart((heat + text).properties(height=max(220, 48 * n_rows)),
-                        width="stretch")
-        st.caption("Front of the hall (invigilator desk) is at Row 1.")
+        seat_plan(hall_pick, n_rows, n_cols, seating[seating["hall_name"] == hall_pick])
