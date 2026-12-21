@@ -9,10 +9,10 @@ import streamlit as st
 
 from ui import ACCENT, BG, INK, LINE, MUTED, RED, SURFACE, YELLOW
 
-# muted, terminal-friendly colours (tokyonight-ish), one per branch
+# black and white only: each branch gets its own grey for the seat's left edge
 BRANCH_COLORS = {
-    "CSE": "#7aa2f7", "ISE": "#f7768e", "ECE": "#9ece6a", "EEE": "#e0af68",
-    "ME": "#bb9af7", "CV": "#a9b1d6", "AIML": "#7dcfff", "CSDS": "#ff9e64",
+    "CSE": "#ffffff", "ISE": "#bdbdbd", "ECE": "#8a8a8a", "EEE": "#5e5e5e",
+    "ME": "#d9d9d9", "CV": "#a3a3a3", "AIML": "#737373", "CSDS": "#4a4a4a",
 }
 
 CSS = f"""
@@ -40,8 +40,8 @@ CSS = f"""
 .sp .s.hit {{ background: {ACCENT}; color: {BG}; }}
 .sp .s.hit i {{ color: {BG}; }}
 .sp .s.ab {{ opacity: .45; }} .sp .s.ab b {{ text-decoration: line-through; }}
-.sp .s.mp {{ outline: 1px solid {RED}; outline-offset: -1px; }}
-.sp .s .fl {{ color: {YELLOW}; }}
+.sp .s.mp {{ outline: 1px dashed #fff; outline-offset: -2px; }}
+.sp .s .fl {{ color: #fff; font-weight: 700; }}
 .sp .k {{ display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 14px; font-size: 11px; color: {MUTED}; }}
 .sp .k i {{ display: inline-block; width: 3px; height: 10px; margin-right: 6px; background: var(--c);
   vertical-align: -1px; }}
@@ -90,7 +90,7 @@ def seat_plan(hall, seated, highlight_usn=None, status=None, front_ids=(), invig
     key = "".join(f'<span><i style="--c:{BRANCH_COLORS.get(b, MUTED)}"></i>{escape(b)}</span>'
                   for b in sorted(seated["branch"].unique()))
     key += ('<span>· empty</span><span>▨ n/a = unusable</span>'
-            + ('<span style="color:#e0af68">FR front-row need</span>' if len(front_ids) else ""))
+            + ('<span><b style="color:#fff">FR</b> front-row need</span><span>strikethrough = absent · dashed = malpractice</span>' if len(front_ids) else ""))
     inv = f" · invigilator: <b>{escape(', '.join(invigilators))}</b>" if invigilators else ""
     floor = f" · {escape(hall['floor'])}" if hall.get("floor") else ""
     st.html(CSS + f"""

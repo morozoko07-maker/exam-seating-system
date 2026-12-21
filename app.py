@@ -366,7 +366,7 @@ with tabs[5]:
                              "used", format="%.0f%%", min_value=0, max_value=100)})
         by_branch = seating.groupby(["hall_name", "branch"]).size().rename("students").reset_index()
         st.subheader("branches per hall")
-        st.altair_chart(alt.Chart(by_branch).mark_bar(height=16).encode(
+        st.altair_chart(alt.Chart(by_branch).mark_bar(height=16, stroke=ui.BG, strokeWidth=2).encode(
             y=alt.Y("hall_name:N", title=None), x=alt.X("students:Q", stack="zero"),
             color=alt.Color("branch:N", title=None, scale=alt.Scale(
                 domain=sorted(by_branch["branch"].unique()),

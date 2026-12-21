@@ -5,8 +5,8 @@ from html import escape
 
 import streamlit as st
 
-BG, SURFACE, LINE, INK, MUTED, ACCENT = "#0f1115", "#161920", "#262a33", "#c0c6d4", "#6b7280", "#7aa2f7"
-RED, YELLOW = "#f7768e", "#e0af68"
+BG, SURFACE, LINE, INK, MUTED, ACCENT = "#0a0a0a", "#141414", "#2a2a2a", "#e8e8e8", "#7a7a7a", "#ffffff"
+RED, YELLOW = "#ffffff", "#ffffff"   # black and white only: emphasis by weight, not colour
 FONT = '"JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace'
 
 CSS = f"""
@@ -50,8 +50,8 @@ p, label, li {{ font-size: .86rem; }}
 [data-testid="stAlert"] > div {{ border-radius: 0; background: {SURFACE} !important; border: 1px solid {LINE};
   border-left: 2px solid {ACCENT}; }}
 [data-testid="stAlert"] p {{ color: {INK} !important; }}
-.stAlert:has([data-testid="stAlertContentWarning"]) > div {{ border-left-color: {YELLOW}; }}
-.stAlert:has([data-testid="stAlertContentError"]) > div {{ border-left-color: {RED}; }}
+[data-testid="stAlert"] svg, [data-testid="stAlert"] [data-testid="stIconMaterial"] {{ color: {INK} !important; }}
+.stAlert:has([data-testid="stAlertContentError"]) > div {{ border-left-width: 4px; }}
 [data-testid="stDataFrame"], [data-testid="stDataFrameResizable"] {{ border-radius: 0; }}
 
 /* status line */
@@ -60,8 +60,8 @@ p, label, li {{ font-size: .86rem; }}
 .bar span {{ padding: 6px 14px; border-right: 1px solid {LINE}; color: {MUTED}; }}
 .bar b {{ color: {INK}; font-weight: 500; margin-left: 6px; }}
 .bar .hd {{ background: {ACCENT}; color: {BG}; font-weight: 700; }}
-.bar .warn b {{ color: {YELLOW}; }}
-.bar .bad b {{ color: {RED}; }}
+.bar .warn b {{ color: #fff; font-weight: 700; }}
+.bar .bad b {{ color: #fff; font-weight: 700; text-decoration: underline; }}
 .prompt {{ color: {MUTED}; font-size: .8rem; margin: -.4rem 0 .4rem; }}
 .prompt em {{ color: {ACCENT}; font-style: normal; }}
 </style>
