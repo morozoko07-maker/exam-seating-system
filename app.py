@@ -11,7 +11,7 @@ import database as db
 import ui
 from seatplan import BRANCH_COLORS, seat_plan
 
-st.set_page_config(page_title="The Exam Seating", layout="wide")
+st.set_page_config(page_title="exam-seating", layout="wide")
 db.init_db()
 ui.apply()
 
@@ -27,7 +27,7 @@ eligible = students[students["eligible"] == 1]
 HALL_ID = dict(zip(halls["hall_name"], halls["hall_id"]))
 FRONT = set(students.loc[students["front_row"] == 1, "student_id"])
 
-ui.header("The Exam Seating", "halls · benches · no double booking", f"{date.today():%A, %d %B %Y}")
+ui.header("exam-seating", "allocate halls and benches · no double booking · neighbours write different papers")
 ui.status_bar([
     ("halls", len(halls), ""),
     ("seats", int(halls["capacity"].sum()) if len(halls) else 0, ""),
@@ -35,7 +35,7 @@ ui.status_bar([
     ("detained", int((students["eligible"] == 0).sum()), "warn" if (students["eligible"] == 0).any() else ""),
     ("front-row", len(FRONT), ""),
     ("exam dates", len(db.get_exam_dates()), ""),
-], head="TODAY")
+], head="NORMAL")
 
 if "flash" in st.session_state:
     kind, msg = st.session_state.pop("flash")

@@ -84,7 +84,7 @@ app.py               Streamlit user interface
 intro.html           Opening animation (benches unfold, seats fill in)
 database.py          SQLite schema, validation, allocation logic
 seatplan.py          Seat plan drawing (benches, aisles, blocked seats)
-ui.py                Look and feel: white paper, serif headlines, monospace data
+ui.py                Look and feel: monospace, black and white only
 .streamlit/          Theme config
 requirements.txt     Python dependencies
 sample_students.csv  20 sample students for testing
