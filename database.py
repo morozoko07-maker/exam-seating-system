@@ -271,3 +271,26 @@ def same_branch_neighbours(seating_df):
     seat = {(r.hall_id, r.row_no, r.column_no): r.branch for r in seating_df.itertuples()}
     return sum(1 for (h, r, c), b in seat.items()
                for nb in ((h, r, c + 1), (h, r + 1, c)) if seat.get(nb) == b)
+
+
+def hall_notice_html(seating_df, exam_date):
+    """Printable per-hall notice (one page per hall) listing every student's seat,
+    for pinning on the hall door."""
+    from html import escape
+    pages = []
+    for hall, g in seating_df.groupby("hall_name", sort=True):
+        g = g.sort_values("usn")
+        rows = "".join(
+            f"<tr><td>{escape(r.usn)}</td><td>{escape(r.name)}</td><td>{escape(r.branch)}</td>"
+            f"<td>Row {r.row_no}</td><td>Col {r.column_no}</td></tr>" for r in g.itertuples())
+        pages.append(
+            f"<section><h1>Hall {escape(hall)}</h1><p>Exam date: <b>{escape(str(exam_date))}</b> · "
+            f"{len(g)} students · USN {escape(g['usn'].iloc[0])} – {escape(g['usn'].iloc[-1])}</p>"
+            f"<table><tr><th>USN</th><th>Name</th><th>Branch</th><th>Row</th><th>Column</th></tr>"
+            f"{rows}</table></section>")
+    css = ("body{font-family:Arial,sans-serif;margin:24px}h1{margin:0 0 4px}"
+           "table{border-collapse:collapse;width:100%;margin-top:10px}"
+           "td,th{border:1px solid #999;padding:6px 8px;text-align:left}th{background:#1f3864;color:#fff}"
+           "section{page-break-after:always}")
+    return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Seating {exam_date}</title>"
+            f"<style>{css}</style></head><body>{''.join(pages)}</body></html>")

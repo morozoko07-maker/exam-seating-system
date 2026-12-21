@@ -209,3 +209,16 @@ with tab_chart:
         st.altair_chart((heat + text).properties(height=max(220, 48 * n_rows)),
                         width="stretch")
         st.caption("Front of the hall (invigilator desk) is at Row 1.")
+
+        # ---------- Enhancement: export the seating plan ----------
+        st.subheader("Export seating plan")
+        e1, e2 = st.columns(2)
+        export = seating[["exam_date", "hall_name", "row_no", "column_no", "usn", "name",
+                          "branch", "semester"]]
+        e1.download_button("⬇️ Download seating plan (CSV)", export.to_csv(index=False),
+                           file_name=f"seating_plan_{d}.csv", mime="text/csv", width="stretch")
+        e2.download_button("🖨️ Download hall door notices (printable)",
+                           db.hall_notice_html(seating, d),
+                           file_name=f"hall_notices_{d}.html", mime="text/html", width="stretch")
+        st.caption("Open the notices file in a browser and press Ctrl+P: one page per hall, "
+                   "sorted by USN, ready to pin on each hall door.")

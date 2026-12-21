@@ -29,6 +29,10 @@ assigned twice, and `(student_id, exam_date)` stops a student getting two seats 
 5. Search a student's hall and seat number by USN or name
 6. Hall-wise seating charts (colour-coded by branch) and occupancy
 
+### Additional feature (branch `feature/seating-plan-export`)
+- Download the full seating plan for an exam date as CSV
+- Download printable hall door notices: one page per hall, sorted by USN, with each student's row and column
+
 ## Run it
 
 ### Windows (Command Prompt or PowerShell)
