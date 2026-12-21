@@ -81,6 +81,7 @@ The app opens at http://localhost:8501. To try it quickly, add one or two halls,
 ## Project structure
 ```
 app.py               Streamlit user interface
+intro.html           Opening animation (benches unfold, seats fill in)
 database.py          SQLite schema, validation, allocation logic
 seatplan.py          Seat plan drawing (benches, aisles, blocked seats)
 ui.py                Look and feel: monospace, black and white only

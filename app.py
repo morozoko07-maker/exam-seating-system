@@ -1,6 +1,7 @@
 """Exam Hall Seating Arrangement System - Streamlit UI."""
 
 from datetime import date
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -13,6 +14,11 @@ from seatplan import BRANCH_COLORS, seat_plan
 st.set_page_config(page_title="exam-seating", layout="wide")
 db.init_db()
 ui.apply()
+
+# Opening: the hall's benches unfold and the seats fill in. Once per browser session.
+if not st.session_state.get("intro_played"):
+    st.session_state.intro_played = True
+    st.iframe(Path(__file__).parent / "intro.html", height=1)
 alt.theme.register("term", enable=True)(lambda: alt.theme.ThemeConfig(ui.altair_theme()))
 
 BENCH_LABELS = {1: "single", 2: "double", 3: "three-seat"}
