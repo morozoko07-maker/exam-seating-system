@@ -11,8 +11,8 @@ from ui import ACCENT, BG, INK, LINE, MUTED, RED, SURFACE, YELLOW
 
 # black and white only: each branch gets its own grey for the seat's left edge
 BRANCH_COLORS = {
-    "CSE": "#ffffff", "ISE": "#bdbdbd", "ECE": "#8a8a8a", "EEE": "#5e5e5e",
-    "ME": "#d9d9d9", "CV": "#a3a3a3", "AIML": "#737373", "CSDS": "#4a4a4a",
+    "CSE": "#111111", "ISE": "#555555", "ECE": "#888888", "EEE": "#b5b5b5",
+    "ME": "#333333", "CV": "#9a9a9a", "AIML": "#6e6e6e", "CSDS": "#c8c8c8",
 }
 
 CSS = f"""
@@ -34,14 +34,14 @@ CSS = f"""
 .sp .s b {{ display: block; font-weight: 500; white-space: nowrap; }}
 .sp .s i {{ display: block; font-style: normal; color: {MUTED}; font-size: 10px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }}
-.sp .s.e {{ color: {MUTED}; opacity: .55; display: flex; align-items: center; justify-content: center; }}
+.sp .s.e {{ color: {MUTED}; opacity: .8; display: flex; align-items: center; justify-content: center; }}
 .sp .s.x {{ background: repeating-linear-gradient(135deg, transparent 0 5px, {LINE} 5px 6px);
   color: {MUTED}; display: flex; align-items: center; justify-content: center; font-size: 10px; }}
 .sp .s.hit {{ background: {ACCENT}; color: {BG}; }}
 .sp .s.hit i {{ color: {BG}; }}
 .sp .s.ab {{ opacity: .45; }} .sp .s.ab b {{ text-decoration: line-through; }}
-.sp .s.mp {{ outline: 1px dashed #fff; outline-offset: -2px; }}
-.sp .s .fl {{ color: #fff; font-weight: 700; }}
+.sp .s.mp {{ outline: 1px dashed {INK}; outline-offset: -2px; }}
+.sp .s .fl {{ color: {INK}; font-weight: 700; }}
 .sp .k {{ display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 14px; font-size: 11px; color: {MUTED}; }}
 .sp .k i {{ display: inline-block; width: 3px; height: 10px; margin-right: 6px; background: var(--c);
   vertical-align: -1px; }}
@@ -90,7 +90,7 @@ def seat_plan(hall, seated, highlight_usn=None, status=None, front_ids=(), invig
     key = "".join(f'<span><i style="--c:{BRANCH_COLORS.get(b, MUTED)}"></i>{escape(b)}</span>'
                   for b in sorted(seated["branch"].unique()))
     key += ('<span>· empty</span><span>▨ n/a = unusable</span>'
-            + ('<span><b style="color:#fff">FR</b> front-row need</span><span>strikethrough = absent · dashed = malpractice</span>' if len(front_ids) else ""))
+            + ('<span><b style="color:#111">FR</b> front-row need</span><span>strikethrough = absent · dashed = malpractice</span>' if len(front_ids) else ""))
     inv = f" · invigilator: <b>{escape(', '.join(invigilators))}</b>" if invigilators else ""
     floor = f" · {escape(hall['floor'])}" if hall.get("floor") else ""
     st.html(CSS + f"""
